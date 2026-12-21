@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Tablero</title>
+<style>
+  :root { --ink: #16211c; --soft: #5b6b63; --paper: #f6f8f6; --card: #fff; --line: #dfe6e1; --go: #0b6b3a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #eef3ef; --soft: #a3b2aa; --paper: #101613; --card: #18211c; --line: #2a3630; --go: #5fd08f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 16px;
+         background: var(--paper); color: var(--ink);
+         font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { width: 100%; max-width: 360px; padding: 28px 24px; background: var(--card);
+         border: 1px solid var(--line); border-radius: 16px; text-align: center; }
+  .dot { width: 12px; height: 12px; margin: 0 auto 18px; border-radius: 50%; background: var(--go);
+         animation: beat 1.2s ease-in-out infinite; }
+  .off .dot { background: var(--soft); animation-duration: 2.4s; }
+  .still .dot { animation: none; }
+  @keyframes beat { 50% { opacity: .25; transform: scale(.7); } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+  h1 { margin: 0 0 8px; font-size: 20px; line-height: 1.25; }
+  p { margin: 0; color: var(--soft); }
+  button { margin-top: 20px; width: 100%; min-height: 48px; border: 0; border-radius: 12px;
+           background: var(--go); color: var(--card); font: inherit; font-weight: 600; }
+</style>
+</head>
+<body>
+<main id="box" aria-live="polite">
+  <div class="dot" aria-hidden="true"></div>
+  <h1 id="title">Abriendo…</h1>
+  <p id="text"></p>
+  <button id="open" type="button" hidden>Abrir ahora</button>
+</main>
+<noscript>Esta página necesita JavaScript para abrir el tablero.</noscript>
+<script>
+// The address that does not change. It reads where the app is now (donde.json, rewritten by the
+// app whenever its tunnel gets a new address), asks the app whether it is up and opens it. What
+// comes after the # is the path inside the app, with the access code: a browser never sends that
+// part to this server.
+(() => {
+  const box = document.getElementById("box"), title = document.getElementById("title");
+  const text = document.getElementById("text"), open = document.getElementById("open");
+  const say = (state, head, body) => { box.className = state; title.textContent = head; text.textContent = body; };
+  const path = location.hash.slice(1);
+  if (!/^\/(?!\/)/.test(path)) {
+    return say("still off", "A este enlace le falta una parte", "Pide el enlace completo a quien te lo envió.");
+  }
+  // «?fijar» keeps the page still so it can be added to the home screen. The mark is taken out
+  // of the address first: the icon then holds the plain link, which opens the app by itself.
+  if (new URLSearchParams(location.search).has("fijar")) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    open.hidden = false;
+    open.onclick = () => location.reload();
+    return say("still", "Guarda esta página",
+      "Toca Compartir y después «Agregar a inicio». El ícono abre siempre la dirección vigente.");
+  }
+  const get = async (url) => {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
+    try { return await fetch(url, { cache: "no-store", signal: stop.signal }); } finally { clearTimeout(timer); }
+  };
+  const where = async () => {
+    try {
+      const url = (await (await get("donde.json?" + Date.now())).json()).url;
+      return /^https:\/\/[a-z0-9.-]+$/.test(url) ? url : "";
+    } catch { return ""; }
+  };
+  const alive = async (url) => { try { return (await get(url + "/vivo")).ok; } catch { return false; } };
+  (async () => {
+    for (;;) {
+      const url = await where();
+      if (url && await alive(url)) return location.replace(url + path);
+      say("off", "Está apagado en este momento",
+        "Esta página lo abre sola cuando vuelva a estar encendido. No hace falta pedir otro enlace.");
+      await new Promise((done) => setTimeout(done, 5000));
+    }
+  })();
+})();
+</script>
+</body>
+</html>
