@@ -59,21 +59,34 @@
     return say("still", "Guarda esta página",
       "Toca Compartir y después «Agregar a inicio». El ícono abre siempre la dirección vigente.");
   }
-  const get = async (url) => {
+  const get = async (url, headers = {}) => {
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
-    try { return await fetch(url, { cache: "no-store", signal: stop.signal }); } finally { clearTimeout(timer); }
+    try { return await fetch(url, { cache: "no-store", headers, signal: stop.signal }); } finally { clearTimeout(timer); }
   };
-  const where = async () => {
+  const where = async (from, headers) => {
     try {
-      const url = (await (await get("donde.json?" + Date.now())).json()).url;
+      const url = (await (await get(from, headers)).json()).url;
       return /^https:\/\/[a-z0-9.-]+$/.test(url) ? url : "";
     } catch { return ""; }
   };
+  // Two places hold donde.json. This site shows a new one about a minute after the app writes
+  // it. GitHub's API shows it at once but answers few free calls an hour: asked one round in six.
+  const [owner, repo] = [location.hostname.split(".")[0], location.pathname.split("/")[1]];
+  const places = [
+    () => where("donde.json?" + Date.now()),
+    () => where(`https://api.github.com/repos/${owner}/${repo}/contents/donde.json`,
+                { Accept: "application/vnd.github.raw+json" }),
+  ];
   const alive = async (url) => { try { return (await get(url + "/vivo")).ok; } catch { return false; } };
   (async () => {
-    for (;;) {
-      const url = await where();
-      if (url && await alive(url)) return location.replace(url + path);
+    for (let round = 0; ; round++) {
+      let dead = "";
+      for (const ask of round % 6 ? places.slice(0, 1) : places) {
+        const url = await ask();
+        if (!url || url === dead) continue;
+        if (await alive(url)) return location.replace(url + path);
+        dead = url;
+      }
       say("off", "Está apagado en este momento",
         "Esta página lo abre sola cuando vuelva a estar encendido. No hace falta pedir otro enlace.");
       await new Promise((done) => setTimeout(done, 5000));
